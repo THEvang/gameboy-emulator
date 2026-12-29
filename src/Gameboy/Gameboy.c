@@ -3,7 +3,7 @@
 #include "Cpu/Interpreter.h"
 #include "Cpu/Interrupts.h"
 
-void gb_run(GameBoyState* gb) {
+int gb_run(GameBoyState* gb) {
 
     int cycles = 4;
 
@@ -22,6 +22,7 @@ void gb_run(GameBoyState* gb) {
     if(gb->cpu.interrupts_enabled) {
         const int interrupt_cycles = gb_handle_interrupts(&gb->cpu, &gb->memory_bank_controller);
         gb_timer_increment(&gb->timer, &gb->memory_bank_controller, interrupt_cycles);
+        cycles += interrupt_cycles;
     }
 
     if(gb->cpu.should_enable_interrupts) {
@@ -31,4 +32,6 @@ void gb_run(GameBoyState* gb) {
         gb->cpu.interrupts_enabled = false;
         gb->cpu.should_disable_interrupts = false;
     }
+
+    return cycles;
 }
