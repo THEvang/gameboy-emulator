@@ -10,7 +10,14 @@ typedef struct SDL2State {
     SDL_Window* window;
     SDL_Renderer* renderer;
     SDL_Texture* screen;
+    // 0 if there is no sound
+    SDL_AudioDeviceID audio;
 } SDL2State;
+
+#define AUDIO_CHUNK_FRAMES 256
+// About 43 ms. Lower values react faster, but the sound can break up.
+#define AUDIO_QUEUE_FRAMES 2048
+#define AUDIO_FRAME_SIZE (2 * sizeof(int16_t))
 
 int 
 sdl2_initialize(SDL2State* s) {
@@ -52,6 +59,49 @@ sdl2_initialize(SDL2State* s) {
     s->screen = texture;
 	
     return 0;    
+}
+
+// The emulator still runs without sound if this fails
+void
+sdl2_initialize_audio(SDL2State* s) {
+
+    s->audio = 0;
+
+    if (SDL_InitSubSystem(SDL_INIT_AUDIO) != 0) {
+        printf("SDL ERROR: Unable to initialize audio: %s\n", SDL_GetError());
+        return;
+    }
+
+    SDL_AudioSpec spec = {0};
+    spec.freq = APU_SAMPLE_RATE;
+    spec.format = AUDIO_S16SYS;
+    spec.channels = 2;
+    spec.samples = 512;
+
+    s->audio = SDL_OpenAudioDevice(NULL, 0, &spec, NULL, 0);
+    if (s->audio == 0) {
+        printf("SDL ERROR: Unable to open audio device: %s\n", SDL_GetError());
+        return;
+    }
+    SDL_PauseAudioDevice(s->audio, 0);
+}
+
+// Moves samples from the APU to SDL. Waits while enough sound is queued,
+// which keeps the emulator at the speed of the original Game Boy.
+void
+sdl2_play_audio(Apu* apu, SDL2State* s) {
+
+    if (apu->sample_frames < AUDIO_CHUNK_FRAMES) {
+        return;
+    }
+
+    SDL_QueueAudio(s->audio, apu->samples, (Uint32) ((size_t) apu->sample_frames * AUDIO_FRAME_SIZE));
+    apu->sample_frames = 0;
+
+    // Give up after a while, in case the device stops playing
+    for (int i = 0; i < 100 && SDL_GetQueuedAudioSize(s->audio) > AUDIO_QUEUE_FRAMES * AUDIO_FRAME_SIZE; i++) {
+        SDL_Delay(1);
+    }
 }
 
 void 
@@ -181,12 +231,25 @@ void gb_run_emulator(GameBoyState* gameboy_state, SDL2State* s) {
 
     clock_t start = clock(); 
     clock_t stop = clock();
+    bool was_in_vblank = false;
 
     while (true) {
       
         gb_run(gameboy_state);
-        double duration =  (double) (stop - start) / CLOCKS_PER_SEC;
-        if( duration >= 16e-3 && gameboy_state->memory_bank_controller.memory[0xFF44] > 144) {
+
+        const bool in_vblank = gameboy_state->memory_bank_controller.memory[0xFF44] > 144;
+        bool should_render = false;
+        if(s->audio != 0) {
+            // Audio sets the speed, so every frame is shown
+            sdl2_play_audio(&gameboy_state->memory_bank_controller.apu, s);
+            should_render = in_vblank && !was_in_vblank;
+        } else {
+            double duration =  (double) (stop - start) / CLOCKS_PER_SEC;
+            should_render = duration >= 16e-3 && in_vblank;
+        }
+        was_in_vblank = in_vblank;
+
+        if(should_render) {
             start = clock();
 
             Input i;
@@ -228,6 +291,7 @@ main(int argc, char* argv[]) {
 
     SDL2State s;
     sdl2_initialize(&s);
+    sdl2_initialize_audio(&s);
 
     CartridgeHeader header;
     gb_parse_header(&rom, &header);
@@ -237,11 +301,14 @@ main(int argc, char* argv[]) {
     gb_run_emulator(&gameboy_state, &s);
 
     
+    if(s.audio != 0) {
+        SDL_CloseAudioDevice(s.audio);
+    }
     SDL_DestroyRenderer(s.renderer);
     SDL_DestroyTexture(s.screen);
     SDL_DestroyWindow(s.window);
 
-    SDL_QuitSubSystem(SDL_INIT_VIDEO);
+    SDL_QuitSubSystem(SDL_INIT_VIDEO | SDL_INIT_AUDIO);
     
     return EXIT_SUCCESS;
 }

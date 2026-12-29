@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Gameboy/Cartridge.h"
+#include "Sound/APU.h"
 
 #include <stdint.h>
 #include <stdbool.h>
@@ -33,6 +34,9 @@ typedef struct MemoryBankController {
     Banking_Mode banking_mode;
 
     uint8_t buttons;
+
+    // Lives here because register writes have side effects in the APU
+    Apu apu;
 
     uint8_t (*read) (struct MemoryBankController*, uint16_t);
     void (*write) (struct MemoryBankController*, uint16_t, uint8_t);
