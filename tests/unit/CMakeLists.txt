@@ -20,3 +20,4 @@ endfunction()
 
 add_unit_test(test_cpu_registers)
 add_unit_test(test_cpu_flags)
+add_unit_test(test_cpu_timing)

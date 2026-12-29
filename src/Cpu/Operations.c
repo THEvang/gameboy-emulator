@@ -68,7 +68,7 @@ int gb_jr(uint8_t offset, bool predicate, Cpu* cpu) {
     return predicate ? jump_relative(offset, cpu) : 8;
 }
 
-int ret(Cpu* cpu, MemoryBankController* mc) {
+int gb_ret(Cpu* cpu, MemoryBankController* mc) {
 
     const uint8_t pc_low = mc->read(mc, cpu->stack_ptr++);
     const uint8_t pc_high = mc->read(mc, cpu->stack_ptr++);
@@ -77,13 +77,14 @@ int ret(Cpu* cpu, MemoryBankController* mc) {
     return 16;
 }
 
-int gb_ret(bool predicate, Cpu* cpu, MemoryBankController* mc) {
-    return predicate ? ret(cpu, mc) : 8;
+// Checking the condition takes an extra cycle, so a taken conditional return is slower than RET.
+int gb_ret_conditional(bool predicate, Cpu* cpu, MemoryBankController* mc) {
+    return predicate ? gb_ret(cpu, mc) + 4 : 8;
 }
 
 int gb_reti(Cpu* cpu, MemoryBankController* mc) {
     cpu->interrupts_enabled = true;
-    return ret(cpu, mc);
+    return gb_ret(cpu, mc);
 }
 
 int jump(Cpu* cpu, uint16_t address) {
@@ -214,7 +215,7 @@ int gb_ld_hl_spr8(uint8_t offset, Cpu* cpu) {
 
 int gb_ld_sp(uint16_t* sp, uint16_t rr) {
     *sp = rr;
-    return 12;
+    return 8;
 }
 
 int gb_add(uint8_t value, Cpu* cpu) {
@@ -238,7 +239,7 @@ int gb_add(uint8_t value, Cpu* cpu) {
 
     cpu->registers[Register_A] = a;
     
-    return 8;
+    return 4;
 }
 
 int gb_add_hl(uint16_t value, Cpu* cpu) {
