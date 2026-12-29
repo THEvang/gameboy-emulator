@@ -43,6 +43,11 @@ void gb_common_writes(MemoryBankController* mc, uint16_t address, uint8_t data) 
         return;
     }
 
+    if (address >= APU_REGISTERS_START && address <= APU_REGISTERS_END) {
+        gb_apu_write(&mc->apu, address, data);
+        return;
+    }
+
     switch (address) {
     case DIV:
         mc->memory[address] = 0;
@@ -62,13 +67,16 @@ void gb_common_writes(MemoryBankController* mc, uint16_t address, uint8_t data) 
 
 uint8_t gb_common_reads(MemoryBankController* mc, uint16_t address) {
 
+    if (address >= APU_REGISTERS_START && address <= APU_REGISTERS_END) {
+        return gb_apu_read(&mc->apu, address);
+    }
+
     switch (address) {
     case JOYP:
         return gb_read_joypad_input(mc);
     case IF:
         return mc->memory[address] | 0xE0;
-    case 0xFF01: case 0xFF18: case 0xFF1B:
-    case 0xFF1D: case 0xFF20:
+    case 0xFF01:
         return 0xFF;
     default:
         return mc->memory[address];

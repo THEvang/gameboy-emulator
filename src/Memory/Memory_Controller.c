@@ -27,6 +27,8 @@ void gb_memory_set_initial_state(MemoryBankController* mc, CartridgeHeader* head
             break;
     }
 
+    gb_apu_initialize(&mc->apu);
+
     mc->write(mc, 0xFF00, 0x3F);
     mc->write(mc, 0xFF04, 0xCC);
     mc->write(mc, 0xFF05, 0);
@@ -54,6 +56,8 @@ void gb_memory_set_initial_state(MemoryBankController* mc, CartridgeHeader* head
     mc->write(mc, 0xFF24, 0x77);
     mc->write(mc, 0xFF25, 0xF3);
     mc->write(mc, 0xFF26, 0xF1);
+    // Channel 1 is on after the boot rom, but its chime has faded out
+    mc->apu.channels[Channel_Square_1].volume = 0;
 
     mc->write(mc, 0xFF40, 0x91);
     mc->write(mc, 0xFF42, 0x00);
