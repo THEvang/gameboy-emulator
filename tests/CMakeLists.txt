@@ -6,7 +6,8 @@ set(BLARGG_ROM_DIR ${CMAKE_CURRENT_SOURCE_DIR}/gb-test-roms)
 file(GLOB_RECURSE BLARGG_ROMS CONFIGURE_DEPENDS ${BLARGG_ROM_DIR}/*.gb)
 
 if(NOT BLARGG_ROMS)
-    message(STATUS "Blargg test ROMs not found, no tests added. Run: git submodule update --init")
+    message(WARNING "Blargg test ROMs not found, so no tests were added. "
+        "Run 'git submodule update --init' and configure again.")
 endif()
 
 foreach(rom IN LISTS BLARGG_ROMS)
