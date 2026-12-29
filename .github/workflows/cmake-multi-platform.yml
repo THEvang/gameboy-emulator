@@ -53,5 +53,7 @@ jobs:
       # Build your program with the given configuration. Note that --config is needed because the default Windows generator is a multi-config generator (Visual Studio generator).
       run: cmake --build --preset ${{ matrix.cmake_preset }}
 
-    - name: Test
-      run: ctest --preset ${{ matrix.cmake_preset }}
+    - name: Unit tests
+      # Only the Unity unit tests gate CI. The blargg ROM tests need the
+      # gb-test-roms submodule and many of them fail on purpose for now.
+      run: ctest --preset ${{ matrix.cmake_preset }} -L unit

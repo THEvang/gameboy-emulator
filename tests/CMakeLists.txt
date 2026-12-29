@@ -21,3 +21,5 @@ foreach(rom IN LISTS BLARGG_ROMS)
     add_test(NAME blargg/${name} COMMAND blargg-runner ${rom})
     set_tests_properties(blargg/${name} PROPERTIES LABELS ${group} TIMEOUT 300)
 endforeach()
+
+add_subdirectory(unit)
