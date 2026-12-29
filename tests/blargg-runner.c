@@ -36,61 +36,65 @@ typedef enum Result {
     Result_Failed
 } Result;
 
-static GameBoyState gb;
-static char serial_text[8192];
-static size_t serial_length;
+typedef struct TestRun {
+    GameBoyState gb;
+    char serial_text[8192];
+    size_t serial_length;
+    // Set once the ROM has reported through cartridge RAM that it is running.
+    bool ram_test_started;
+} TestRun;
 
 // Same start state as gb_init_emulator in gb-emu.c, which can't be used without SDL.
-static void initialize(GameboyRomBuffer* rom) {
+static void initialize(GameBoyState* gb, GameboyRomBuffer* rom) {
 
     CartridgeHeader header;
     gb_parse_header(rom, &header);
 
-    gb.memory_bank_controller.rom = rom->data;
-    gb_memory_set_initial_state(&gb.memory_bank_controller, &header);
-    gb.timer.tima_speed = 1024;
-    gb.memory_bank_controller.div_register = 0xABCC;
-    gb_cpu_set_initial_state(&gb.cpu);
+    gb->memory_bank_controller.rom = rom->data;
+    gb_memory_set_initial_state(&gb->memory_bank_controller, &header);
+    gb->timer.tima_speed = 1024;
+    gb->memory_bank_controller.div_register = 0xABCC;
+    gb_cpu_set_initial_state(&gb->cpu);
 }
 
 // The emulator has no serial port, so take the character and end the transfer here.
-static Result poll_serial(void) {
+static Result poll_serial(TestRun* run) {
 
-    uint8_t* memory = gb.memory_bank_controller.memory;
+    uint8_t* memory = run->gb.memory_bank_controller.memory;
     if (memory[SERIAL_CONTROL] != SERIAL_START_TRANSFER) {
         return Result_None;
     }
     memory[SERIAL_CONTROL] = 0;
 
-    if (serial_length < sizeof(serial_text) - 1) {
-        serial_text[serial_length++] = (char) memory[SERIAL_DATA];
+    if (run->serial_length < sizeof(run->serial_text) - 1) {
+        run->serial_text[run->serial_length++] = (char) memory[SERIAL_DATA];
     }
 
-    if (strstr(serial_text, "Failed")) {
+    if (strstr(run->serial_text, "Failed")) {
         return Result_Failed;
     }
-    return strstr(serial_text, "Passed") ? Result_Passed : Result_None;
+    return strstr(run->serial_text, "Passed") ? Result_Passed : Result_None;
 }
 
-static bool has_ram_signature(void) {
-    static const uint8_t signature[] = {0xDE, 0xB0, 0x61};
-    return memcmp(&gb.memory_bank_controller.ram[RAM_SIGNATURE], signature, sizeof(signature)) == 0;
+static bool has_ram_signature(const TestRun* run) {
+
+    const uint8_t signature[] = {0xDE, 0xB0, 0x61};
+    return memcmp(&run->gb.memory_bank_controller.ram[RAM_SIGNATURE], signature, sizeof(signature)) == 0;
 }
 
-static Result poll_ram(void) {
+static Result poll_ram(TestRun* run) {
 
-    // The signature is written before the status, so the status is only a
-    // result once the ROM has been seen running.
-    static bool has_started = false;
-
-    const uint8_t status = gb.memory_bank_controller.ram[RAM_STATUS];
-    if (!has_ram_signature()) {
+    const uint8_t status = run->gb.memory_bank_controller.ram[RAM_STATUS];
+    if (!has_ram_signature(run)) {
         return Result_None;
     }
     if (status == STATUS_RUNNING) {
-        has_started = true;
+        run->ram_test_started = true;
+        return Result_None;
     }
-    if (!has_started || status == STATUS_RUNNING) {
+    // The signature is written before the status, so the status is only a
+    // result once the ROM has been seen running.
+    if (!run->ram_test_started) {
         return Result_None;
     }
     return status == 0 ? Result_Passed : Result_Failed;
@@ -108,15 +112,17 @@ int main(int argc, char* argv[]) {
         fprintf(stderr, "Failed loading rom %s\n", argv[1]);
         return EXIT_FAILURE;
     }
-    initialize(&rom);
+
+    TestRun run = {0};
+    initialize(&run.gb, &rom);
 
     Result result = Result_None;
     long last_step = MAX_STEPS;
 
     for (long step = 0; step < last_step; step++) {
-        gb_run(&gb);
+        gb_run(&run.gb);
 
-        const Result serial_result = poll_serial();
+        const Result serial_result = poll_serial(&run);
         if (serial_result != Result_None) {
             if (result == Result_None) {
                 last_step = step + STEPS_AFTER_SERIAL_RESULT;
@@ -125,17 +131,17 @@ int main(int argc, char* argv[]) {
         }
 
         if (result == Result_None) {
-            result = poll_ram();
+            result = poll_ram(&run);
             if (result != Result_None) {
                 break;
             }
         }
     }
 
-    if (has_ram_signature()) {
-        printf("%.*s\n", RAM_TEXT_MAX, (const char*) &gb.memory_bank_controller.ram[RAM_TEXT]);
+    if (has_ram_signature(&run)) {
+        printf("%.*s\n", RAM_TEXT_MAX, (const char*) &run.gb.memory_bank_controller.ram[RAM_TEXT]);
     } else {
-        printf("%s\n", serial_text);
+        printf("%s\n", run.serial_text);
     }
 
     if (result == Result_None) {
