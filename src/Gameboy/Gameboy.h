@@ -12,4 +12,5 @@ typedef struct GameBoyState {
     PPU ppu;
 } GameBoyState;
 
-void gb_run(GameBoyState* gb);
+// Runs one CPU step and returns the number of clock cycles it took
+int gb_run(GameBoyState* gb);

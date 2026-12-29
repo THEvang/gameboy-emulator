@@ -1,5 +1,4 @@
 #include <stdio.h>
-#include <time.h>
 
 #include "Gameboy/Cartridge.h"
 #include "Emulator.h"
@@ -177,36 +176,85 @@ sdl2_handle_input(Input* i) {
     return 0;
 }
 
+// The original Game Boy runs at 4194304 Hz and draws one frame every
+// 70224 clock cycles, which is about 59.73 frames per second
+#define GB_CLOCK_HZ 4194304
+#define GB_CYCLES_PER_FRAME 70224
+
+typedef struct SpeedLimiter {
+    uint64_t frequency;
+    uint64_t deadline;
+} SpeedLimiter;
+
+void speed_limiter_init(SpeedLimiter* limiter) {
+    limiter->frequency = SDL_GetPerformanceFrequency();
+    limiter->deadline = SDL_GetPerformanceCounter();
+}
+
+// Waits until a real Game Boy would have finished running the given cycles
+void speed_limiter_wait(SpeedLimiter* limiter, int cycles) {
+
+    limiter->deadline += (uint64_t) cycles * limiter->frequency / GB_CLOCK_HZ;
+
+    const uint64_t now = SDL_GetPerformanceCounter();
+    if(now >= limiter->deadline) {
+        // After a long stall, such as the window being dragged, continue from
+        // now instead of running too fast to catch up
+        if(now - limiter->deadline > limiter->frequency / 20) {
+            limiter->deadline = now;
+        }
+        return;
+    }
+
+    // SDL_Delay can sleep slightly too long. The deadline does not move when
+    // that happens, so the next wait is shorter and the speed stays correct
+    SDL_Delay((Uint32) ((limiter->deadline - now) * 1000 / limiter->frequency));
+}
+
+// Runs until the last visible line has been drawn, so that the screen buffer
+// holds one complete frame. Returns the number of clock cycles it took
+int gb_run_frame(GameBoyState* gameboy_state) {
+
+    const uint8_t* ly = &gameboy_state->memory_bank_controller.memory[LY];
+    int cycles = 0;
+
+    // LY stands still while the LCD is off, so stop after two frames regardless
+    while(cycles < 2 * GB_CYCLES_PER_FRAME) {
+        const uint8_t previous_ly = *ly;
+        cycles += gb_run(gameboy_state);
+        if(previous_ly == GB_SCREEN_HEIGHT - 1 && *ly == GB_SCREEN_HEIGHT) {
+            break;
+        }
+    }
+
+    return cycles;
+}
+
 void gb_run_emulator(GameBoyState* gameboy_state, SDL2State* s) {
 
-    clock_t start = clock(); 
-    clock_t stop = clock();
+    SpeedLimiter limiter;
+    speed_limiter_init(&limiter);
 
     while (true) {
-      
-        gb_run(gameboy_state);
-        double duration =  (double) (stop - start) / CLOCKS_PER_SEC;
-        if( duration >= 16e-3 && gameboy_state->memory_bank_controller.memory[0xFF44] > 144) {
-            start = clock();
 
-            Input i;
-            if(sdl2_handle_input(&i)) {
-                switch(i.type) {
-                    case Quit:
-                        return;
-                    case KeyUp:
-                        gb_key_up(&gameboy_state->memory_bank_controller, i.button);
-                        break;
-                    case KeyDown:
-                        gb_key_down(&gameboy_state->memory_bank_controller, i.button);
-                        break;
-                }
+        const int cycles = gb_run_frame(gameboy_state);
+
+        Input i;
+        if(sdl2_handle_input(&i)) {
+            switch(i.type) {
+                case Quit:
+                    return;
+                case KeyUp:
+                    gb_key_up(&gameboy_state->memory_bank_controller, i.button);
+                    break;
+                case KeyDown:
+                    gb_key_down(&gameboy_state->memory_bank_controller, i.button);
+                    break;
             }
-
-            sdl2_render(gameboy_state, s);
         }
 
-        stop = clock();
+        sdl2_render(gameboy_state, s);
+        speed_limiter_wait(&limiter, cycles);
     }
 }
 
