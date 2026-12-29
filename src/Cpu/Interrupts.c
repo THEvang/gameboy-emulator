@@ -19,7 +19,7 @@ int gb_handle_interrupts(Cpu* cpu, MemoryBankController* mc) {
         }
     }
 
-    return  4;
+    return 0;
 }
 
 void gb_request_interrupt(MemoryBankController* mc, Interrupts interrupt) {
