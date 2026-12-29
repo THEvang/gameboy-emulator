@@ -23,3 +23,6 @@ add_executable(rom-inspector)
 target_include_directories(rom-inspector PRIVATE src)
 
 add_subdirectory(src)
+
+enable_testing()
+add_subdirectory(tests)
